@@ -1,4 +1,5 @@
 from ast import Tuple
+import re
 import tkinter as tk
 from tkinter.filedialog import askopenfilename, asksaveasfilename
 import json
@@ -10,7 +11,11 @@ from PIL import Image, ImageTk
 import pyglet, os
 import os.path
 
-#pato@name@com@24 comida@verb@ind-Fut@sub-Past@imp-fut tiempo@adv ahora@name@prop
+#pato@name@com@24 comida@verb@ind-Fut@sub-Pas@imp-fut {tiempo@adv ahora@name@pro}
+#carlos@name@prop@2 comida@verb@ind-pres@ind-past@ind-fut tiempo@adv este@name@ind
+#[interpretacion@name@ind@1] Leire@name@pro@1 baile@verb@ind-pre@imp-fut {ahora@name@pro tiempo@adv}
+
+#hello@verb@ind-pres@ind-fut@ind-fut@ind-past there@adv
 
 pyglet.font.add_file(os.path.join('fonts','AutobusOmnibus-K7127.ttf'))
 pyglet.font.add_file(os.path.join('fonts','FairfaxHD.ttf'))
@@ -67,7 +72,7 @@ class DraWord:
 
     class NameModifiers(WordModifiers):
         def __init__(self, 
-                     name: Literal["ind", "com", "prop"] = [],
+                     name: Literal["ind", "com", "pro"] = [],
                      num: int = 0,
                      negation: bool = False):
             super().__init__(negation=negation)
@@ -113,8 +118,8 @@ class DraWord:
             if time is None or len(time) == 0:
                 self.add_modifier(self.get_max_priority()+1, "D", "U", False)
             else:
-                modes = {"ind": "T", "sub": "Ll", "imp": "TI"}
-                times = {"past": "U", "pres": "S", "fut": "D"}
+                modes = {"ind": "T", "sub": "TI", "imp": "tP"}
+                times = {"pas": "U", "pre": "S", "fut": "D"}
                 sizes = {"U": 0, "S": 0, "D": 0}
                 count =0
                 for t in time:
@@ -126,7 +131,7 @@ class DraWord:
                     i = max(self.get_max_priority("D"), self.get_max_priority("U"))
                     for m in modes[t[0]]:
                         i+=1
-                        self.add_modifier(i, m, times[t[1]], False)
+                        self.add_modifier(i, m, times[t[1]], t[0]=="imp" and m=="P")
                     for dir in ["U", "D", "S"]:
                         if dir != times[t[1]] and sizes[dir] > i-len(modes[t[0]]):
                             self.add_modifier(i-len(modes[t[0]])+1, "l", dir, False)
@@ -134,6 +139,7 @@ class DraWord:
     def __init__(self, word, letters, initial_layer = _initial_layer_, layer_size = _layer_size_, modifiers: WordModifiers = None):
         self.x_offset = 0
         self.y_offset = 0
+        self.offset = 0
         self.__initial_layer = initial_layer
         self.layer_size = layer_size
         self.__initial = {
@@ -152,6 +158,12 @@ class DraWord:
             'l': self.__draw_small_line, #-             # \/
             'I': self.__draw_closed_small_triangle #| |
                                                    #\/
+        }
+        self.__wrapper = {
+            'E': self.__draw_empty_wrapper,
+            'O': self.__draw_open_wrapper,
+            'C': self.__draw_closed_wrapper,
+            'X': self.__draw_complex_wrapper
         }
         self.word=word
         self.letters=letters
@@ -252,25 +264,57 @@ class DraWord:
         t.pensize(filled)
 
         if dir=='S':
-            self.__draw_small_triangle(t, layer, 'L', filled, center, layer_size)
-            self.__draw_small_triangle(t, layer, 'R', filled, center, layer_size)
-            return
-        
+            (x1, y1), (x2, y2) = self.__draw_small_triangle(t, layer, 'L', filled, center, layer_size)
+            (x3, y3), (x4, y4) = self.__draw_small_triangle(t, layer, 'R', filled, center, layer_size)
+            return (x1, y1), (x2, y2), (x3, y3), (x4, y4)
+
         self.__initial[dir](t, layer)
         t.pendown()
         t.left(90+45)
         t.forward(self.__get_size(layer_size)/2)
+        x1, y1 = t.pos()
         self.__initial[dir](t, layer)
         t.pendown()
         t.right(90+45)
         t.forward(self.__get_size(layer_size)/2)
-        
+        x2, y2 = t.pos()
         if center:
             self.__initial[dir](t, layer)
             t.pendown()
             t.backward(self.__get_size(layer)-self.__get_size(layer-1))
 
         self.__initial_pos(t)
+        return (x1, y1), (x2, y2)
+
+    def __draw_half_small_triangle(self, t, layer, dir, filled = _standart_unfill_value_, center = False, layer_size = None, half = 1):
+            if layer_size is None:
+                layer_size = layer        
+            t.pensize(filled)
+    
+            if dir=='S':
+                (x1, y1), (x2, y2) = self.__draw_half_small_triangle(t, layer, 'L', filled, center, layer_size, half)
+                (x3, y3), (x4, y4) = self.__draw_half_small_triangle(t, layer, 'R', filled, center, layer_size, half)
+                return (x1, y1), (x2, y2), (x3, y3), (x4, y4)
+
+            self.__initial[dir](t, layer)
+            if half == 1:
+                t.pendown()
+                t.left(90+45)
+                t.forward(self.__get_size(layer_size)/2)
+            x1, y1 = t.pos()
+            self.__initial[dir](t, layer)
+            if half == 2:
+                t.pendown()
+                t.right(90+45)
+                t.forward(self.__get_size(layer_size)/2)
+            x2, y2 = t.pos()
+            if center:
+                self.__initial[dir](t, layer)
+                t.pendown()
+                t.backward(self.__get_size(layer)-self.__get_size(layer-1))
+    
+            self.__initial_pos(t)
+            return (x1, y1), (x2, y2)
 
     def __draw_empty_triangle(self, t, layer, dir, filled = _standart_unfill_value_, center = False, layer_size = None):
         if layer_size is None:
@@ -374,24 +418,26 @@ class DraWord:
 
         self.__initial_pos(t)
 
-    def __draw_line(self, t, layer, dir, filled = _standart_unfill_value_, center = False, layer_size = None):   
+    def __draw_line(self, t, layer, dir, filled = _standart_unfill_value_, center = False, layer_size = None, half = None):   
         if layer_size is None:
             layer_size = layer
         t.pensize(filled)
 
         if dir=='S':
-            self.__draw_line(t, layer, 'L', filled, center, layer_size)
-            self.__draw_line(t, layer, 'R', filled, center, layer_size)
-            return
+            (x1, y1), (x2, y2) = self.__draw_line(t, layer, 'L', filled, center, layer_size)
+            (x3, y3), (x4, y4) = self.__draw_line(t, layer, 'R', filled, center, layer_size)
+            return (x1, y1), (x2, y2), (x3, y3), (x4, y4)
         
         self.__initial[dir](t, layer)
         t.pendown()
         t.left(90)
         t.forward(self.__get_size(layer_size)/2)
+        x1, y1 = t.pos()
         self.__initial[dir](t, layer)
         t.pendown()
         t.right(90)
         t.forward(self.__get_size(layer_size)/2)
+        x2, y2 = t.pos()
         
         if center:
             self.__initial[dir](t, layer)
@@ -399,6 +445,7 @@ class DraWord:
             t.backward(self.__get_size(layer)-self.__get_size(layer-1))
 
         self.__initial_pos(t)
+        return (x1, y1), (x2, y2)
 
     def __draw_small_line(self, t, layer, dir, filled = _standart_unfill_value_, center = False, layer_size = None):          
         if layer_size is None:
@@ -425,6 +472,18 @@ class DraWord:
             t.backward(self.__get_size(layer)-self.__get_size(layer-1))
 
         self.__initial_pos(t)
+
+    def __draw_empty_wrapper(self, t, layer, dir, filled = _standart_unfill_value_, center = False, layer_size = None):
+        pass
+
+    def __draw_open_wrapper(self, t, layer, dir, filled = _standart_unfill_value_, center = False, layer_size = None):
+        pass
+
+    def __draw_closed_wrapper(self, t, layer, dir, filled = _standart_unfill_value_, center = False, layer_size = None):
+        pass
+
+    def __draw_complex_wrapper(self, t, layer, dir, filled = _standart_unfill_value_, center = False, layer_size = None):
+        pass
     
     def draw_word(self, t, letters):
         self.__initial_pos(t)
@@ -470,7 +529,105 @@ class DraWord:
         return layer
     
     def get_distance_from_center(self, letters, dir = None):
-        return self.__get_length(self.__get_n_layers(letters)+self.__get_layers_modifier(dir))
+        return self.__get_length(self.__get_n_layers(letters)+self.__get_layers_modifier(dir)) + (self.offset if dir is None or dir=="S" else 0)
+
+    def draw_wrapper(self, t, fill, wrapper: Tuple[str, str] = None, line = False):
+        layer = self.__get_n_layers(self.letters)+self.__get_layers_modifier("S")+1+self.offset
+        topoffset = abs(self.get_distance_from_center(self.letters, "U")-self.__get_length(self.__get_n_layers(self.letters)))
+        bottomoffset = abs(self.get_distance_from_center(self.letters, "D")-self.__get_length(self.__get_n_layers(self.letters)))
+        bottom = self.get_distance_from_center(self.letters, "D")
+        if line:
+            operator = lambda dir, half: self.__draw_line(t, int(layer/2), dir, filled=fill, center=False, layer_size=int(layer), half=half)
+        else:
+            operator= lambda dir, half: self.__draw_small_triangle(t, layer, dir, filled=fill, center=False) if half is None else self.__draw_half_small_triangle(t, layer, dir, filled=fill, center=False, half=half)
+        if wrapper is None:
+            (x1, y1), (x2, y2) = operator('R', None)
+        elif wrapper[0]=='U':
+            (x1, y1), (x2, y2) = operator('R', 2)
+        elif wrapper[0]=='D':
+            (x1, y1), (x2, y2) = operator('R', 1)
+        if wrapper is None or wrapper[0]!= "D":
+            t.goto(x2, y2)
+            t.pendown()
+            t.setheading(270)
+            t.forward(bottomoffset)
+            t.penup()
+            x_ru, y_ru = t.pos()
+        else:
+            x_ru, y_ru = x2, y2
+        if wrapper is None or wrapper[0]!= "U":
+            t.goto(x1, y1)
+            t.pendown()
+            t.setheading(90)
+            t.forward(topoffset)
+            t.penup()
+            x_rd, y_rd = t.pos()
+        else:
+            x_rd, y_rd = x1, y1
+        if wrapper is None:
+            (x_1, y_1), (x_2, y_2) = operator('L', None)
+        elif wrapper[0]=='U':
+            (x_1, y_1), (x_2, y_2) = operator('L', 1)
+        elif wrapper[0]=='D':
+            (x_1, y_1), (x_2, y_2) = operator('L', 2)
+        if wrapper is None or wrapper[0]!= "U":
+            t.goto(x_2, y_2)
+            t.pendown()
+            t.setheading(90)
+            t.forward(topoffset)
+            t.penup()
+            x_lu, y_lu = t.pos()
+        else:
+            x_lu, y_lu = x_2, y_2
+        if wrapper is None or wrapper[0]!="D":
+            t.goto(x_1, y_1)
+            t.pendown()
+            t.setheading(270)
+            t.forward(bottomoffset)
+            t.penup()
+            x_ld, y_ld = t.pos()
+        else:
+            x_ld, y_ld = x_1, y_1
+        self.offset+=1+int(self.modifiers is not None and self.modifiers is self.AdModifiers and self.modifiers.adv)
+        if self.modifiers is not None and self.modifiers is self.AdModifiers:
+            self.modifiers.adv = False
+        return x_ru, y_ru, x_rd, y_rd, x_lu, y_lu, x_ld, y_ld    
+
+def draw_wrapper(t, words: list[DraWord], line=False):
+    fill = standart_fill_value(sum([word.layer_size for word in words])/len(words))
+    if len(words) == 1:
+        words[0].draw_wrapper(t, fill, line=line)
+        return
+    values = [words[0].draw_wrapper(t, fill, ("U", None), line=line)] + [word.draw_wrapper(t, fill, line=line) for word in words[1:-1]] + [words[-1].draw_wrapper(t, fill, ("D", None), line=line)]
+    for i in range(len(values)):
+        x_ru, y_ru, x_rd, y_rd, x_ld, y_ld, x_lu, y_lu = values[i]
+        if i>0:
+            xp_ru, yp_ru, xp_rd, yp_rd, xp_ld, yp_ld, xp_lu, yp_lu = values[i-1]
+            if xp_ru < x_rd:
+                t.goto(x_ld, y_ld)
+                t.pendown()
+                t.goto(xp_lu, y_ld - x_ld + xp_lu)
+                t.goto(xp_lu, yp_lu)
+                t.penup()
+                t.goto(x_rd, y_rd)
+                t.pendown()
+                t.goto(xp_ru, y_rd + x_rd - xp_ru)
+                t.goto(xp_ru, yp_ru)
+                t.penup()
+
+        if i<len(values)-1:
+            xn_ru, yn_ru, xn_rd, yn_rd, xn_ld, yn_ld, xn_lu, yn_lu = values[i+1]
+            if xn_rd < x_ru:
+                t.goto(x_lu, y_lu)
+                t.pendown()
+                t.goto(xn_ld, y_lu - xn_ld + x_lu)
+                t.goto(xn_ld, yn_ld)
+                t.penup()
+                t.goto(x_ru, y_ru)
+                t.pendown()
+                t.goto(xn_rd, y_ru + xn_rd - x_ru)
+                t.goto(xn_rd, yn_rd)
+                t.penup()
 
 window = tk.Tk()
 
@@ -642,8 +799,26 @@ def generate():
 
         _turtle.speed(10)
 
-        #initial_y = 0
-        words = [DraWord(word.split('@')[0].replace('V', 'B').replace('LL', 'Y'), letters, random.randint(1,3), random.randint(10, 30), modifiers = generate_modifiers(word)) for word in sentence.split(' ')]
+        def find_spans(sentence):
+            words = []
+            spans = {'[': [], '{': []}
+            stack = []
+            closers = {']': '[', '}': '{'}
+
+            for t in re.findall(r'[\[\]{}]|[^\s\[\]{}]+', sentence):
+                if t in ('[', '{'):
+                    stack.append((t, len(words)))          # remember where it opened
+                elif t in closers:
+                    if stack and stack[-1][0] == closers[t]:
+                        kind, start = stack.pop()
+                        spans[kind].append((start, len(words)))   # end is exclusive
+                else:
+                    words.append(t)
+
+            return words, spans
+
+        wordss, spans = find_spans(sentence)
+        words = [DraWord(word.split('@')[0].replace('V', 'B').replace('LL', 'Y'), letters, random.randint(1,3), random.randint(10, 30), modifiers = generate_modifiers(word)) for word in wordss]
         heigh = sum([word.get_distance_from_center(letters, "U")+word.get_distance_from_center(letters, "D") for word in words])
         width = max([word.get_distance_from_center(letters, "S")*2.3 for word in words])
         current_x = 0
@@ -653,12 +828,21 @@ def generate():
             word.set_offsets(current_x, current_y - word.get_distance_from_center(letters, "U")).draw_word(_turtle, letters)
             current_y -= word.get_distance_from_center(letters, "U")+word.get_distance_from_center(letters, "D")
 
+        if '[' in spans and len(spans['[']) > 0:
+            for start, end in spans['[']:
+                draw_wrapper(_turtle, words[start:end], line=True)
+        if '{' in spans and len(spans['{']) > 0:
+            for start, end in spans['{']:
+                draw_wrapper(_turtle, words[start:end], line=False)
+        
+        draw_wrapper(_turtle, words)
+
         #
         #t.hide_turtle()
         turtle.update()
         _turtle.ht()
         _turtle.getscreen().getcanvas().postscript(
-            file="./out/{}.eps".format(sentence.replace(' ', '_')), 
+            file="./out/{}.eps".format(re.sub(r'[^a-zA-Z0-9\s]', '', sentence.replace(' ', '_'))), 
             heigh = heigh+20, y=-heigh/2-10, 
             width = width+20, x = -width/2-10
             )
@@ -732,4 +916,3 @@ generate_button.pack()
 save_button.pack()
 load_button.pack()
 window.mainloop()
-            
